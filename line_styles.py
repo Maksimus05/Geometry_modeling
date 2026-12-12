@@ -16,6 +16,8 @@ class LineStyle:
     wavelength: float = 4
     break_width: float = 4
     break_height: float = 2
+    break_count: int = 1
+    amplitude: float = .7
 
     def pattern(self):
         dots = {"dash": 0, "dot": 1, "double": 2}.get(self.kind)
@@ -54,7 +56,7 @@ class LinePalette:
         return max(.25, main_width / 3), main_width / 2
 
     def save(self, key, name, template, width, dash, gap, wavelength=4, *,
-             break_width=4, break_height=2):
+             break_width=4, break_height=2, break_count=1, amplitude=.7):
         if key in PRESETS:
             template = key
             name = PRESETS[key].name
@@ -74,20 +76,27 @@ class LinePalette:
         else:
             dash, gap = base.dash, base.gap
         if base.kind == "wave":
+            if not .1 <= amplitude <= 20:
+                raise ValueError("Амплитуда волны: 0,1–20 мм.")
             if not 1 - 1e-9 <= wavelength <= 100 + 1e-9:
                 raise ValueError("Шаг волны: от 1 до 100 мм.")
             wavelength = min(100, max(1, wavelength))
         else:
             wavelength = base.wavelength
+            amplitude = base.amplitude
         if base.kind == "break":
+            if type(break_count) is not int or not 1 <= break_count <= 100:
+                raise ValueError("Количество изломов: целое число от 1 до 100.")
             if not 1 <= break_width <= 100 or not .1 <= break_height <= 20:
                 raise ValueError("Ширина излома: 1–100 мм. Высота выступа: 0,1–20 мм.")
         else:
             break_width, break_height = base.break_width, base.break_height
+            break_count = base.break_count
         key = key or uuid4().hex
         self.styles[key] = replace(base, name=name, width=width, dash=dash, gap=gap,
                                    template=template, wavelength=wavelength,
-                                   break_width=break_width, break_height=break_height)
+                                   break_width=break_width, break_height=break_height,
+                                   break_count=break_count, amplitude=amplitude)
         if key == "main":
             for other in PRESETS.keys() - {"main"}:
                 style = self.styles[other]
@@ -104,20 +113,26 @@ def stroke_points(style, x1, y1, x2, y2, units, viewport=None):
     ux, uy = (x2 - x1) / length, (y2 - y1) / length
     if style.kind == "break":
         half_width = style.break_width * units / 2
-        span = min(half_width, length / 5)
+        section = length / style.break_count
+        span = min(half_width, section / 5)
         height = style.break_height * units * (span / half_width)
-        middle = length / 2
-        profile = [(0, 0), (middle-span, 0), (middle-span/3, -height),
-                   (middle+span/3, height), (middle+span, 0), (length, 0)]
+        profile = [(0, 0)]
+        for i in range(style.break_count):
+            middle = (i + .5) * section
+            profile.extend([(middle-span, 0), (middle-span/3, -height),
+                            (middle+span/3, height), (middle+span, 0)])
+        profile.append((length, 0))
     else:
         step = style.wavelength * units / 8
         start, stop = 0, math.ceil(length / step)
         if viewport:
             w, h = viewport
-            projections = [(x-x1)*ux + (y-y1)*uy for x in (0, w) for y in (0, h)]
+            margin = style.amplitude * units
+            projections = [(x-x1)*ux + (y-y1)*uy
+                           for x in (-margin, w+margin) for y in (-margin, h+margin)]
             start = max(start, math.floor(min(projections) / step) - 4)
             stop = min(stop, math.ceil(max(projections) / step) + 4)
-        profile = [(i * step, .7 * units * math.sin(i * math.pi / 4))
+        profile = [(i * step, style.amplitude * units * math.sin(i * math.pi / 4))
                    for i in range(start, stop)]
         if stop == math.ceil(length / step):
             profile.append((length, 0))

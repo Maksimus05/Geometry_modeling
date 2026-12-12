@@ -10,6 +10,7 @@ from typing import Callable, Optional
 from geometry import Point, Segment
 from shapes import Shape
 from line_styles import LinePalette, stroke_points
+from path_render import styled_path
 
 
 class WorkCanvas(tk.Canvas):
@@ -33,6 +34,9 @@ class WorkCanvas(tk.Canvas):
         self.point_color = "#b03a2e"
         self.objects: list[Shape] = []
         self.palette = LinePalette()
+        self.snap = None
+        self.handle_index = None
+        self.on_handle_press = None
         self.selected_indices: set[int] = set()
         self.selected_index: Optional[int] = None
         self.preview: Optional[Point] = None
@@ -97,13 +101,24 @@ class WorkCanvas(tk.Canvas):
         return Point((sx - cx) / self._scale, (cy - sy) / self._scale)
 
     def _on_click(self, event: tk.Event) -> None:
+        if self.on_handle_press and self.on_handle_press(event):
+            return
         if self.on_point:
-            self.on_point(self.screen_to_world(event.x, event.y))
+            point = self.screen_to_world(event.x, event.y)
+            snap = self.snap(point) if self.snap else None
+            self.on_point(snap[1] if snap else point)
 
     def _on_motion(self, event: tk.Event) -> None:
         self._cursor = self.screen_to_world(event.x, event.y)
         self.delete("cursor_hint")
+        self.delete("snap_hint")
         self._draw_cursor_hint(self._cursor)
+        snap = self.snap(self._cursor) if self.snap else None
+        if snap:
+            label, p = snap
+            x,y = self.world_to_screen(p.x,p.y)
+            self.create_rectangle(x-5,y-5,x+5,y+5,outline="#167878",width=2,tags="snap_hint")
+            self.create_text(x+9,y-9,text=label,anchor="sw",fill="#167878",tags="snap_hint")
 
     def _start_pan(self, event: tk.Event) -> None:
         self._drag = (event.x, event.y)
@@ -219,6 +234,19 @@ class WorkCanvas(tk.Canvas):
                 self.create_rectangle(x-7, y-7, x+7, y+7, outline="#167878", width=2)
         self._draw_point(segment.p1, f"{index}")
         self._draw_point(segment.p2, f"{index}'")
+
+    def draw_primitive(self, shape, active):
+        style = self.palette.styles[shape.style_id]
+        units = self.winfo_fpixels("1m")
+        points = [self.world_to_screen(p.x,p.y) for p in shape.path()]
+        points = styled_path(style, points, units)
+        if len(points) >= 2:
+            pattern = tuple(min(255,max(1,round(v*units))) for v in style.pattern())
+            self.create_line(points, fill=self.segment_color,width=style.width*units,dash=pattern)
+        if active:
+            for p in shape.handles():
+                x,y = self.world_to_screen(p.x,p.y)
+                self.create_rectangle(x-5,y-5,x+5,y+5,outline="#167878",fill="#fffdf6",width=2)
 
     def _draw_cursor_hint(self, p: Point) -> None:
         sx, sy = self.world_to_screen(p.x, p.y)

@@ -15,9 +15,10 @@ from shapes import SegmentShape, Shape
 from line_styles import LinePalette
 from style_ui import StyleEditor, StyleMenu
 from print_svg import export_segments
+from primitive_ui import PrimitiveTools
 
 
-class SaprApp(tk.Tk):
+class SaprApp(PrimitiveTools, tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("САПР · ЛР №3 — Отрезок как базовый элемент")
@@ -85,6 +86,7 @@ class SaprApp(tk.Tk):
         ttk.Button(styles, text="SVG для печати", command=self._export_svg).pack(side=tk.RIGHT)
         ttk.Button(styles, text="Палитра стилей", command=self._open_palette).pack(side=tk.RIGHT, padx=6)
 
+        self.build_primitive_tools(self)
         body = ttk.Frame(self, style="Root.TFrame")
         body.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
 
@@ -97,6 +99,10 @@ class SaprApp(tk.Tk):
         canvas_wrap.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=8)
         self.canvas = WorkCanvas(canvas_wrap, on_point=self._on_canvas_point, bg=self.bg_color)
         self.canvas.palette = self.palette
+        self.canvas.snap = self.snap_at
+        self.canvas.on_handle_press = self.drag_handle
+        self.canvas.bind("<B1-Motion>", self.move_drag)
+        self.canvas.bind("<ButtonRelease-1>", lambda event: self.drag_handle(event, commit=True))
         self.canvas.pack(fill=tk.BOTH, expand=True)
 
         info = ttk.Frame(body, style="Panel.TFrame", padding=12, width=300)
@@ -185,7 +191,7 @@ class SaprApp(tk.Tk):
         ).pack(anchor="w", pady=(8, 0))
 
     def _build_info(self, parent: ttk.Frame) -> None:
-        ttk.Label(parent, text="Редактор отрезков", style="Title.TLabel").pack(anchor="w", pady=(0, 8))
+        ttk.Label(parent, text="Свойства объектов", style="Title.TLabel").pack(anchor="w", pady=(0, 8))
         self.segment_list = tk.Listbox(
             parent,
             height=6,
@@ -199,12 +205,14 @@ class SaprApp(tk.Tk):
         )
         self.segment_list.pack(fill=tk.X)
         self.segment_list.bind("<<ListboxSelect>>", self._on_segment_select)
+        self.primitive_edit = ttk.Button(parent, text="Параметры фигуры", command=self.edit_primitive)
+        self.primitive_edit.pack(fill=tk.X, pady=(4, 0))
         self.object_style = StyleMenu(parent, self.palette, self._apply_object_style)
         self.object_style.pack(fill=tk.X, pady=(6, 0))
 
         ttk.Label(
             parent,
-            text="Выберите отрезок и измените координаты его концов.",
+            text="Координаты концов отрезка",
             style="Hint.TLabel",
             justify="left",
         ).pack(anchor="w", pady=(6, 8))
@@ -265,22 +273,23 @@ class SaprApp(tk.Tk):
         self.canvas.redraw()
 
     def _apply_object_style(self, key):
-        segments = self._segment_objects()
         for index in self.segment_list.curselection():
-            segments[index].style_id = key
+            self._objects[index].style_id = key
         self._sync_object_style()
         self.canvas.redraw()
 
     def _sync_object_style(self):
-        segments = self._segment_objects()
-        ids = {segments[i].style_id for i in self.segment_list.curselection()}
+        selected = self.segment_list.curselection()
+        ids = {self._objects[i].style_id for i in selected}
+        editable = len(selected) == 1 and not isinstance(self._objects[selected[0]], SegmentShape)
+        self.primitive_edit.configure(state="normal" if editable else "disabled")
         label = self.palette.styles[next(iter(ids))].name if len(ids) == 1 else (
             "Разные" if ids else "Стиль объекта"
         )
         self.object_style.configure(text=label, state="normal" if ids else "disabled")
 
     def _export_svg(self):
-        segments = self._segment_objects()
+        segments = self._objects
         if not segments:
             return
         path = filedialog.asksaveasfilename(parent=self, defaultextension=".svg",
@@ -306,19 +315,10 @@ class SaprApp(tk.Tk):
         return shape
 
     def _selected_object_index(self) -> Optional[int]:
-        if self._selected_index is None:
-            return None
-
-        segment_index = -1
-        for object_index, obj in enumerate(self._objects):
-            if isinstance(obj, SegmentShape):
-                segment_index += 1
-                if segment_index == self._selected_index:
-                    return object_index
-        return None
+        return self._selected_index
 
     def _refresh_segment_editor(self) -> None:
-        segment_objects = self._segment_objects()
+        segment_objects = self._objects
         if self._selected_index is not None and self._selected_index >= len(segment_objects):
             self._selected_index = len(segment_objects) - 1 if segment_objects else None
 
@@ -381,8 +381,7 @@ class SaprApp(tk.Tk):
             self._clear_entries()
             self._write_fields_from_points()
         self._write_edit_fields()
-        positions = [i for i, obj in enumerate(self._objects) if isinstance(obj, SegmentShape)]
-        self.canvas.set_selection({positions[i] for i in selection})
+        self.canvas.set_selection(set(selection))
         self._sync_object_style()
         self._update_info()
 
@@ -466,6 +465,7 @@ class SaprApp(tk.Tk):
         self.canvas.set_objects(self._objects)
 
     def start_segment(self) -> None:
+        self.cancel_shape()
         self._p1 = None
         self._p2 = None
         self._awaiting = 1
@@ -477,6 +477,9 @@ class SaprApp(tk.Tk):
         self._update_info()
 
     def delete_last(self) -> None:
+        if self.shape_tool:
+            self.cancel_shape()
+            return
         if self._awaiting != 0:
             self._p1 = None
             self._p2 = None
@@ -492,8 +495,7 @@ class SaprApp(tk.Tk):
         self._objects.pop()
         self.canvas.set_objects(self._objects)
         self._sync_fields_to_last()
-        segment_objects = self._segment_objects()
-        self._selected_index = len(segment_objects) - 1 if segment_objects else None
+        self._selected_index = len(self._objects) - 1 if self._objects else None
         self._refresh_segment_editor()
         self._update_info()
 
@@ -513,6 +515,8 @@ class SaprApp(tk.Tk):
             e.delete(0, tk.END)
 
     def _on_canvas_point(self, point: Point) -> None:
+        if self.shape_click(point):
+            return
         if self._awaiting == 0:
             self._p1 = None
             self._p2 = None
@@ -526,7 +530,7 @@ class SaprApp(tk.Tk):
             self._p2 = point
             self._awaiting = 0
             self._objects.append(SegmentShape(Segment(self._p1, self._p2), self.current_style))
-            self._selected_index = len(self._segment_objects()) - 1
+            self._selected_index = len(self._objects) - 1
             self.canvas.set_objects(self._objects)
         self._write_fields_from_points()
         self._refresh_segment_editor()
@@ -559,10 +563,11 @@ class SaprApp(tk.Tk):
         return p1, Point(p1.x + direction.x, p1.y + direction.y)
 
     def _apply_points(self, p1: Point, p2: Point) -> None:
+        self.cancel_shape()
         self._p1, self._p2 = p1, p2
         self._awaiting = 0
         self._objects.append(SegmentShape(Segment(p1, p2), self.current_style))
-        self._selected_index = len(self._segment_objects()) - 1
+        self._selected_index = len(self._objects) - 1
         self.canvas.set_objects(self._objects)
         self._refresh_segment_editor()
         self._update_info()
@@ -610,15 +615,14 @@ class SaprApp(tk.Tk):
         )
 
     def _update_info(self) -> None:
-        segment_objects = self._segment_objects()
         lines = [f"Объектов на плоскости: {len(self._objects)}", ""]
-        if segment_objects:
-            lines.append("Список отрезков")
-            for i, shape in enumerate(segment_objects, start=1):
-                mark = " ← последний" if i == len(segment_objects) else ""
+        if self._objects:
+            lines.append("Список объектов")
+            for i, shape in enumerate(self._objects, start=1):
+                mark = " ← последний" if i == len(self._objects) else ""
                 if self._selected_index == i - 1:
                     mark += " ← выбран"
-                lines.append(f"  {i}: |AB|={shape.length:.3f}{mark}")
+                lines.append(f"  {shape.title(i)}{mark}")
             lines.append("")
 
         lines.append("Текущие координаты")

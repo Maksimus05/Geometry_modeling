@@ -30,7 +30,9 @@ class StyleMenu(ttk.Menubutton):
         image = tk.PhotoImage(master=self, width=92, height=16)
         units = 2.5
         if style.kind == "break":
-            units = min(units, 6 / style.break_height, 30 / style.break_width)
+            units = min(units, 6 / style.break_height, 30 / (style.break_width * style.break_count))
+        elif style.kind == "wave":
+            units = min(units, 6 / style.amplitude)
         points = stroke_points(style, 3, 8, 88, 8, units)
         pattern = style.pattern()
         radius = max(0, round(style.width * units / 2 - .25))
@@ -87,17 +89,21 @@ class StyleEditor(tk.Toplevel):
             self.wave_fields.append((caption, entry, value))
             value.trace_add("write", lambda *_args, index=row-6: self.sync_wave(index))
         self.break_fields = []
-        for row, label in enumerate(("Ширина излома, мм", "Высота выступа, мм"), start=6):
+        for row, label in enumerate(("Ширина излома, мм", "Высота выступа, мм", "Количество изломов"), start=6):
             caption = ttk.Label(frame, text=label)
             entry = ttk.Entry(frame)
             caption.grid(row=row, column=0, sticky="w", pady=3)
             entry.grid(row=row, column=1, columnspan=2, sticky="ew")
             self.break_fields.append((caption, entry))
-        ttk.Label(frame, text="Начертание").grid(row=8, column=0, sticky="w")
+        self.amplitude_label = ttk.Label(frame, text="Амплитуда, мм")
+        self.amplitude_entry = ttk.Entry(frame)
+        self.amplitude_label.grid(row=8, column=0, sticky="w", pady=3)
+        self.amplitude_entry.grid(row=8, column=1, columnspan=2, sticky="ew")
+        ttk.Label(frame, text="Начертание").grid(row=9, column=0, sticky="w")
         self.kind = ttk.Combobox(frame, values=[s.name for s in PRESETS.values()], width=39)
-        self.kind.grid(row=8, column=1, columnspan=2, sticky="ew")
+        self.kind.grid(row=9, column=1, columnspan=2, sticky="ew")
         self.kind.bind("<<ComboboxSelected>>", self.change_template)
-        ttk.Button(frame, text="Сохранить", command=self.save).grid(row=9, column=2, pady=(10, 0))
+        ttk.Button(frame, text="Сохранить", command=self.save).grid(row=10, column=2, pady=(10, 0))
         self.load("main")
 
     def load(self, key):
@@ -131,7 +137,15 @@ class StyleEditor(tk.Toplevel):
                 else:
                     widget.grid_remove()
         self.syncing_wave = False
-        for (caption, entry), number in zip(self.break_fields, (style.break_width, style.break_height)):
+        self.amplitude_entry.delete(0, tk.END)
+        self.amplitude_entry.insert(0, f"{style.amplitude:g}")
+        for widget in (self.amplitude_label, self.amplitude_entry):
+            if style.kind == "wave":
+                widget.grid()
+            else:
+                widget.grid_remove()
+        for (caption, entry), number in zip(
+                self.break_fields, (style.break_width, style.break_height, style.break_count)):
             entry.delete(0, tk.END)
             entry.insert(0, f"{number:.12g}")
             for widget in (caption, entry):
@@ -162,22 +176,28 @@ class StyleEditor(tk.Toplevel):
         try:
             values = [float(e.get().replace(",", ".")) for e in self.entries[1:]]
             wavelength = 4
+            amplitude = .7
             if PRESETS[self.template].kind == "wave":
                 raw = self.wave_fields[0][2].get().replace(",", ".")
                 try:
                     wavelength = float(raw)
                 except ValueError:
                     raise ValueError("Введите шаг волны или частоту.") from None
+                try:
+                    amplitude = float(self.amplitude_entry.get().replace(",", "."))
+                except ValueError:
+                    raise ValueError("Введите амплитуду волны.") from None
             break_options = {}
             if PRESETS[self.template].kind == "break":
                 try:
                     width, height = (float(entry.get().replace(",", "."))
-                                     for _, entry in self.break_fields)
+                                     for _, entry in self.break_fields[:2])
+                    count = int(self.break_fields[2][1].get())
                 except ValueError:
-                    raise ValueError("Введите ширину излома и высоту выступа.") from None
-                break_options = {"break_width": width, "break_height": height}
+                    raise ValueError("Введите размеры излома и целое количество.") from None
+                break_options = {"break_width": width, "break_height": height, "break_count": count}
             key = self.palette.save(self.key, self.entries[0].get(), self.template,
-                                    *values, wavelength=wavelength, **break_options)
+                                    *values, wavelength=wavelength, amplitude=amplitude, **break_options)
         except ValueError as error:
             messagebox.showerror("Стиль линии", str(error), parent=self)
             return
