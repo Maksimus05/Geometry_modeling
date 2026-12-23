@@ -8,6 +8,7 @@ from path_render import styled_path
 from shapes import SegmentShape
 
 
+# LAB4: ЭКСПОРТ SVG — отрезки и контуры новых фигур на одном листе.
 def export_segments(path, shapes, palette, color):
     width, height = 297, 210
     paths = [[shape.p1,shape.p2] if isinstance(shape,SegmentShape) else shape.path() for shape in shapes]
@@ -24,8 +25,7 @@ def export_segments(path, shapes, palette, color):
                 (height - 20) / ny if ny else float("inf"))
     if not dx and not dy:
         scale = 1
-    left = (width - nx * scale) / 2
-    top = (height - ny * scale) / 2
+    left = (width - nx * scale) / 2 #масштаб
     root = ET.Element("svg", xmlns="http://www.w3.org/2000/svg",
                       width=f"{width}mm", height=f"{height}mm",
                       viewBox=f"0 0 {width} {height}")

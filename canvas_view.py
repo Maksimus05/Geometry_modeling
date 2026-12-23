@@ -11,6 +11,7 @@ from geometry import Point, Segment
 from shapes import Shape
 from line_styles import LinePalette, stroke_points
 from path_render import styled_path
+from primitives import Spline
 
 
 class WorkCanvas(tk.Canvas):
@@ -36,6 +37,7 @@ class WorkCanvas(tk.Canvas):
         self.palette = LinePalette()
         self.snap = None
         self.handle_index = None
+        self.spline_preview: tuple[Point, ...] = ()
         self.on_handle_press = None
         self.selected_indices: set[int] = set()
         self.selected_index: Optional[int] = None
@@ -79,6 +81,11 @@ class WorkCanvas(tk.Canvas):
         self.preview = point
         self.redraw()
 
+    # LAB4: ПРЕДПРОСМОТР СПЛАЙНА — все выбранные точки и предварительный контур.
+    def set_spline_preview(self, points) -> None:
+        self.spline_preview = tuple(points)
+        self.set_preview(None)
+
     def apply_colors(self, *, bg: str, grid: str, segment: str) -> None:
         self.bg_color = bg
         self.grid_color = grid
@@ -100,6 +107,7 @@ class WorkCanvas(tk.Canvas):
         cy = self.winfo_height() / 2 + self._offset_y
         return Point((sx - cx) / self._scale, (cy - sy) / self._scale)
 
+    # LAB4: ПРИВЯЗКА ПРИ КЛИКЕ — передача найденной точки в инструмент построения.
     def _on_click(self, event: tk.Event) -> None:
         if self.on_handle_press and self.on_handle_press(event):
             return
@@ -108,6 +116,7 @@ class WorkCanvas(tk.Canvas):
             snap = self.snap(point) if self.snap else None
             self.on_point(snap[1] if snap else point)
 
+    # LAB4: ПОДСКАЗКА ПРИВЯЗКИ — маркер и подпись возле курсора.
     def _on_motion(self, event: tk.Event) -> None:
         self._cursor = self.screen_to_world(event.x, event.y)
         self.delete("cursor_hint")
@@ -154,6 +163,12 @@ class WorkCanvas(tk.Canvas):
             shape.draw(self, index=i + 1, active=active)
         if self.preview is not None:
             self._draw_point(self.preview, "P1")
+        if len(self.spline_preview) >= 2:
+            path = Spline.from_points(self.spline_preview).path()
+            points = [self.world_to_screen(p.x, p.y) for p in path]
+            self.create_line(points, fill="#167878", width=2, dash=(5, 3))
+        for index, point in enumerate(self.spline_preview, start=1):
+            self._draw_point(point, f"P{index}")
         cursor = getattr(self, "_cursor", None)
         if cursor is not None:
             self._draw_cursor_hint(cursor)
@@ -235,6 +250,7 @@ class WorkCanvas(tk.Canvas):
         self._draw_point(segment.p1, f"{index}")
         self._draw_point(segment.p2, f"{index}'")
 
+    # LAB4: РЕНДЕР ФИГУР — контур, стиль линии и ручки выделения.
     def draw_primitive(self, shape, active):
         style = self.palette.styles[shape.style_id]
         units = self.winfo_fpixels("1m")

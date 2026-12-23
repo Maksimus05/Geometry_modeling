@@ -88,6 +88,7 @@ class StyleEditor(tk.Toplevel):
             entry.grid(row=row, column=1, columnspan=2, sticky="ew")
             self.wave_fields.append((caption, entry, value))
             value.trace_add("write", lambda *_args, index=row-6: self.sync_wave(index))
+        # LAB4: РЕДАКТОР СТИЛЕЙ — поля излома и амплитуды волны.
         self.break_fields = []
         for row, label in enumerate(("Ширина излома, мм", "Высота выступа, мм", "Количество изломов"), start=6):
             caption = ttk.Label(frame, text=label)

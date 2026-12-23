@@ -11,6 +11,7 @@ from shapes import SegmentShape
 from snapping import nearest_snap
 
 
+# LAB4: ПАНЕЛЬ РИСОВАНИЯ — инструменты и варианты построения.
 TOOLS = (
     ("●", Circle, (("Центр и радиус", 2), ("Центр и диаметр", 2), ("Две точки диаметра", 2), ("Три точки", 3))),
     ("◠", Arc, (("Три точки", 3), ("Центр, начало и конец", 3))),
@@ -22,11 +23,14 @@ TOOLS = (
 )
 
 
+# LAB4: ПОСТРОЕНИЕ — преобразование точек и чисел в параметры фигуры.
 def build_shape(cls, mode, points, extra, style_id):
     p = points[0]
     d = {"x": p.x, "y": p.y}
+    # LAB4: ПОСТРОЕНИЕ СПЛАЙНА — передаём модели все собранные точки по порядку.
     if cls is Spline:
         return cls.from_points(points, style_id)
+    # LAB4: ПОСТРОЕНИЕ ОКРУЖНОСТИ — режим определяет, как получить центр и радиус.
     if cls is Circle:
         if mode == 2:
             c = midpoint(*points)
@@ -36,15 +40,18 @@ def build_shape(cls, mode, points, extra, style_id):
             d.update(x=c.x, y=c.y, r=distance(c,p))
         else:
             d["r"] = distance(*points)/(2 if mode == 1 else 1)
+    # LAB4: ПОСТРОЕНИЕ ДУГИ — вычисляем центр, радиус и углы по выбранному режиму.
     elif cls is Arc:
         c = circumcenter(*points) if mode == 0 else p
         start = angle(c, points[0 if mode == 0 else 1])
         end = angle(c, points[2])
         sweep = (end-start) % 360
+        # LAB4: НАПРАВЛЕНИЕ ДУГИ — меняем обход, если вторая точка вне положительного обхода.
         if mode == 0 and (angle(c,points[1])-start) % 360 > sweep:
             sweep -= 360
         d.update(x=c.x, y=c.y, r=distance(c,points[0 if mode == 0 else 1]),
                  start=start, end=start+sweep)
+    # LAB4: ПОСТРОЕНИЕ ПРЯМОУГОЛЬНИКА — приводим ввод к центру, размерам и обработке углов.
     elif cls is Rectangle:
         if mode in (1,2):
             w,h = extra
@@ -54,12 +61,14 @@ def build_shape(cls, mode, points, extra, style_id):
             c,w,h = midpoint(p,q),abs(q.x-p.x),abs(q.y-p.y)
         d.update(x=c.x,y=c.y,w=w,h=h,chamfer=extra[0] if mode == 3 else 0,
                  rounding=extra[0] if mode == 4 else 0)
+    # LAB4: ПОСТРОЕНИЕ ЭЛЛИПСА — первая полуось задаёт поворот, вторая вычисляется проекцией.
     elif cls is Ellipse:
         q,s = points[1:]
         rotation = angle(p,q)
         t = math.radians(rotation)
         d.update(a=distance(p,q), b=abs(-(s.x-p.x)*math.sin(t)+(s.y-p.y)*math.cos(t)),
                  rotation=rotation)
+    # LAB4: ПОСТРОЕНИЕ МНОГОУГОЛЬНИКА — второй клик задаёт радиус и поворот.
     elif cls is Polygon:
         d.update(r=distance(*points), sides=extra[0], outer=extra[1], rotation=angle(*points))
     return cls(d, style_id)
@@ -92,19 +101,22 @@ class PrimitiveTools:
         self.shape_points = []
         self.bind("<Escape>", lambda _e: self.cancel_shape())
 
+    # LAB4: ОТМЕНА ПОСТРОЕНИЯ — очищаем собранные точки и подсказки на холсте.
     def cancel_shape(self):
         self.shape_tool = None
         self.shape_points = []
         self.tool_status.set("")
-        self.canvas.set_preview(None)
+        self.canvas.set_spline_preview(())
         self.canvas.delete("snap_hint")
 
+    # LAB4: АКТИВНЫЙ ИНСТРУМЕНТ — запоминаем класс, вариант построения и число кликов.
     def begin_shape(self, cls, mode, count):
         self.cancel_shape()
         self._awaiting = 0
         self.shape_tool = cls, mode, count
         self.tool_status.set(f"{cls.label} · {TOOLS_BY_CLASS[cls][mode][0]} · Точка 1")
 
+    # LAB4: СБОР ТОЧЕК — завершаем фиксированные режимы по числу кликов, для сплайна показываем предпросмотр.
     def shape_click(self, point):
         if self.shape_tool is None:
             return False
@@ -113,10 +125,14 @@ class PrimitiveTools:
         if (count and len(self.shape_points) == count) or len(self.shape_points) == 200:
             self.finish_shape()
         else:
-            self.canvas.set_preview(point)
+            if cls is Spline:
+                self.canvas.set_spline_preview(self.shape_points)
+            else:
+                self.canvas.set_preview(point)
             self.tool_status.set(f"{cls.label} · Точка {len(self.shape_points)+1}")
         return True
 
+    # LAB4: ЗАВЕРШЕНИЕ ПОСТРОЕНИЯ — запрос размеров и создание фигуры.
     def finish_shape(self):
         if self.shape_tool is None:
             return
@@ -145,6 +161,7 @@ class PrimitiveTools:
         self.cancel_shape()
         self.store_shape(shape)
 
+    # LAB4: СЦЕНА — добавление или замена фигуры в общем списке.
     def store_shape(self, shape, index=None):
         if index is None:
             self._objects.append(shape)
@@ -159,6 +176,7 @@ class PrimitiveTools:
         self._refresh_segment_editor()
         self._update_info()
 
+    # LAB4: ПАНЕЛЬ СВОЙСТВ — точный ввод, диаметр и список точек сплайна.
     def shape_dialog(self, cls, index=None, use_diameter=False):
         shape = self._objects[index] if index is not None else None
         dialog = tk.Toplevel(self)
@@ -179,6 +197,7 @@ class PrimitiveTools:
         else:
             defaults = {"x":0,"y":0,"r":3,"w":6,"h":4,"a":3,"b":2,"chamfer":0,
                         "rounding":0,"rotation":0,"start":0,"end":90,"sides":5,"outer":0}
+            # LAB4: ПОЛЯ СВОЙСТВ — берём список параметров из fields выбранного класса.
             for row,(key,label) in enumerate(cls.fields):
                 ttk.Label(frame,text=label).grid(row=row,column=0,sticky="w",padx=(0,8),pady=2)
                 field = ttk.Entry(frame,width=18)
@@ -187,6 +206,7 @@ class PrimitiveTools:
                 entries[key] = field
             if cls is Circle:
                 diameter = tk.BooleanVar(dialog)
+                # LAB4: ВВОД ДИАМЕТРА — пересчитываем отображаемое значение при переключении режима.
                 def switch():
                     try:
                         value = float(entries["r"].get().replace(",","."))
@@ -200,6 +220,7 @@ class PrimitiveTools:
                     diameter.set(True)
                     switch()
 
+        # LAB4: ПРИМЕНЕНИЕ СВОЙСТВ — проверяем ввод через конструктор и сохраняем прежний стиль фигуры.
         def save():
             try:
                 style_id = shape.style_id if shape else self.current_style
@@ -231,12 +252,15 @@ class PrimitiveTools:
         if index is not None and isinstance(self._objects[index],Primitive):
             self.shape_dialog(type(self._objects[index]),index)
 
+    # LAB4: ДОПУСК ПРИВЯЗКИ — перевод 10 пикселей в единицы чертежа.
     def snap_at(self, p):
         if not self.snaps_enabled.get():
             return None
+        # LAB4: ОПОРА ПРИВЯЗКИ — предыдущая точка нужна для касательной и перпендикуляра.
         anchor = self.shape_points[-1] if self.shape_points else (self._p1 if self._awaiting == 2 else None)
         return nearest_snap(self._objects,p,10/self.canvas._scale,anchor)
 
+    # LAB4: КОНТРОЛЬНЫЕ ТОЧКИ — предпросмотр при перетаскивании и запись при отпускании.
     def drag_handle(self, event, commit=False):
         if self.shape_tool or self._awaiting or self._selected_index is None:
             return
@@ -246,6 +270,7 @@ class PrimitiveTools:
         if self.canvas.handle_index is None:
             if commit:
                 return
+            # LAB4: ПОИСК РУЧКИ — проверяем расстояние от клика до маркера в пикселях.
             for i,p in enumerate(handles):
                 x,y = self.canvas.world_to_screen(p.x,p.y)
                 if math.hypot(event.x-x,event.y-y) <= 9:
@@ -277,6 +302,7 @@ class PrimitiveTools:
             else:
                 self.store_shape(result,index)
         else:
+            # LAB4: ПРЕДПРОСМОТР РУЧКИ — обновляем холст, запись в сцену происходит при отпускании.
             self.canvas.objects[index] = result
             self.canvas.redraw()
         return "break"

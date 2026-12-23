@@ -7,6 +7,7 @@ from shapes import SegmentShape
 from snapping import nearest_snap
 
 
+# LAB4: ТЕСТЫ — построение фигур, ручки и привязки.
 class PrimitiveTests(unittest.TestCase):
     def test_circle_construction_modes(self):
         a, b, c = Point(3, 0), Point(0, 3), Point(-3, 0)

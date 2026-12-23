@@ -21,7 +21,7 @@ from primitive_ui import PrimitiveTools
 class SaprApp(PrimitiveTools, tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("САПР · ЛР №3 — Отрезок как базовый элемент")
+        self.title("САПР · ЛР №4")
         self.geometry("1280x760")
         self.minsize(980, 620)
         self.configure(bg="#e8e4d8")
@@ -68,7 +68,9 @@ class SaprApp(PrimitiveTools, tk.Tk):
         toolbar = ttk.Frame(self, style="Toolbar.TFrame", padding=(10, 8))
         toolbar.pack(fill=tk.X, side=tk.TOP)
         ttk.Button(toolbar, text="Отрезок", style="Tool.TButton", command=self.start_segment).pack(side=tk.LEFT, padx=4)
-        ttk.Button(toolbar, text="Удалить", style="Tool.TButton", command=self.delete_last).pack(side=tk.LEFT, padx=4)
+        self.delete_button = ttk.Button(toolbar, text="Удалить выбранное", style="Tool.TButton",
+                                        command=self.delete_selected)
+        self.delete_button.pack(side=tk.LEFT, padx=4)
         ttk.Separator(toolbar, orient=tk.VERTICAL).pack(side=tk.LEFT, fill=tk.Y, padx=10)
         ttk.Button(toolbar, text="Цвет отрезка", command=lambda: self._pick_color("segment")).pack(side=tk.LEFT, padx=3)
         ttk.Button(toolbar, text="Цвет фона", command=lambda: self._pick_color("bg")).pack(side=tk.LEFT, padx=3)
@@ -112,7 +114,7 @@ class SaprApp(PrimitiveTools, tk.Tk):
 
         status = tk.Label(
             self,
-            text="ЛКМ — новый отрезок (две точки) · Удалить — последний объект · ПКМ — панорама · колесо — масштаб",
+            text="ЛКМ — построение · ПКМ — панорама · колесо — масштаб",
             bg="#d9d2c3",
             fg="#3d3a32",
             font=("Segoe UI", 9),
@@ -185,7 +187,7 @@ class SaprApp(PrimitiveTools, tk.Tk):
 
         ttk.Label(
             parent,
-            text="Каждое построение добавляет\nновый отрезок. «Удалить» снимает\nтолько последний объект.",
+            text="Каждое построение добавляет\nновый отрезок.",
             style="Hint.TLabel",
             justify="left",
         ).pack(anchor="w", pady=(8, 0))
@@ -272,6 +274,7 @@ class SaprApp(PrimitiveTools, tk.Tk):
         self._sync_object_style()
         self.canvas.redraw()
 
+    # LAB4: СТИЛЬ ФИГУР — назначение стиля любым выделенным объектам.
     def _apply_object_style(self, key):
         for index in self.segment_list.curselection():
             self._objects[index].style_id = key
@@ -280,6 +283,7 @@ class SaprApp(PrimitiveTools, tk.Tk):
 
     def _sync_object_style(self):
         selected = self.segment_list.curselection()
+        self.delete_button.configure(state="normal" if selected else "disabled")
         ids = {self._objects[i].style_id for i in selected}
         editable = len(selected) == 1 and not isinstance(self._objects[selected[0]], SegmentShape)
         self.primitive_edit.configure(state="normal" if editable else "disabled")
@@ -372,6 +376,7 @@ class SaprApp(PrimitiveTools, tk.Tk):
         self._refresh_segment_editor()
         self._update_info()
 
+    # LAB4: ВЫДЕЛЕНИЕ — индексы строк соответствуют индексам объектов сцены.
     def _on_segment_select(self, _event: tk.Event) -> None:
         selection = self.segment_list.curselection()
         self._selected_index = selection[0] if len(selection) == 1 else None
@@ -476,39 +481,22 @@ class SaprApp(PrimitiveTools, tk.Tk):
         self._refresh_segment_editor()
         self._update_info()
 
-    def delete_last(self) -> None:
-        if self.shape_tool:
-            self.cancel_shape()
+    # LAB4: УДАЛЕНИЕ — удаление выделенных объектов сцены.
+    def delete_selected(self) -> None:
+        selected = set(self.segment_list.curselection())
+        if not selected:
             return
-        if self._awaiting != 0:
-            self._p1 = None
-            self._p2 = None
-            self._awaiting = 0
-            self.canvas.set_preview(None)
-            self.canvas.set_objects(self._objects)
-            self._sync_fields_to_last()
-            self._refresh_segment_editor()
-            self._update_info()
-            return
-        if not self._objects:
-            return
-        self._objects.pop()
+        self.cancel_shape()
+        self._awaiting = 0
+        self._objects[:] = [shape for index, shape in enumerate(self._objects) if index not in selected]
         self.canvas.set_objects(self._objects)
-        self._sync_fields_to_last()
-        self._selected_index = len(self._objects) - 1 if self._objects else None
+        self._selected_index = min(min(selected), len(self._objects) - 1) if self._objects else None
+        shape = self._selected_segment()
+        self._p1, self._p2 = (shape.p1, shape.p2) if shape else (None, None)
+        self._clear_entries()
+        self._write_fields_from_points()
         self._refresh_segment_editor()
         self._update_info()
-
-    def _sync_fields_to_last(self) -> None:
-        self._clear_entries()
-        segment_objects = self._segment_objects()
-        if not segment_objects:
-            self._p1 = None
-            self._p2 = None
-            return
-        last = segment_objects[-1]
-        self._p1, self._p2 = last.p1, last.p2
-        self._write_fields_from_points()
 
     def _clear_entries(self) -> None:
         for e in (self.ent_p1a, self.ent_p1b, self.ent_p2a, self.ent_p2b):
@@ -653,7 +641,6 @@ class SaprApp(PrimitiveTools, tk.Tk):
             lines.append("Режим построения: укажите P2")
         else:
             lines.append("«Отрезок» или клик — новый объект.")
-            lines.append("«Удалить» — снять последний.")
 
         self.info_text.configure(state=tk.NORMAL)
         self.info_text.delete("1.0", tk.END)

@@ -16,6 +16,7 @@ class LineStyle:
     wavelength: float = 4
     break_width: float = 4
     break_height: float = 2
+    # LAB4: ПАРАМЕТРЫ ЛИНИЙ — количество изломов и амплитуда волны.
     break_count: int = 1
     amplitude: float = .7
 

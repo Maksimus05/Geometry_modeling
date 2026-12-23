@@ -6,6 +6,7 @@ from bisect import bisect_right
 from line_styles import stroke_points
 
 
+# LAB4: ВОЛНЫ И ИЗЛОМЫ НА КОНТУРЕ — перенос профиля по длине пути.
 def styled_path(style, points, units):
     if len(points) < 2 or style.kind not in ("wave", "break"):
         return points
